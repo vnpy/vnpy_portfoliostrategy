@@ -81,6 +81,10 @@ class BacktestingEngine:
 
     def clear_data(self) -> None:
         """清理上次回测缓存数据"""
+        self.bars.clear()
+        self.datetime = datetime(1970, 1, 1)
+        self.days = 0
+
         self.limit_order_count = 0
         self.limit_orders.clear()
         self.active_limit_orders.clear()
@@ -205,29 +209,13 @@ class BacktestingEngine:
 
     def run_backtesting(self) -> None:
         """开始回测"""
+        self.bars.clear()
+        self.datetime = datetime(1970, 1, 1)
+        self.days = 0
+        self.strategy.inited = False
+        self.strategy.trading = False
+
         self.strategy.on_init()
-
-        dts: list = list(self.dts)
-        dts.sort()
-
-        # 使用指定时间的历史数据初始化策略
-        day_count: int = 0
-        _ix: int = 0
-
-        dt: datetime
-        for _ix, dt in enumerate(dts):
-            if self.datetime and dt.day != self.datetime.day:
-                day_count += 1
-                if day_count >= self.days:
-                    break
-
-            try:
-                self.new_bars(dt)
-            except Exception:
-                self.output(_("触发异常，回测终止"))
-                self.output(traceback.format_exc())
-                return
-
         self.strategy.inited = True
         self.output(_("策略初始化完成"))
 
@@ -235,8 +223,11 @@ class BacktestingEngine:
         self.strategy.trading = True
         self.output(_("开始回放历史数据"))
 
-        # 使用剩余历史数据进行策略回测
-        for dt in dts[_ix:]:
+        dts: list[datetime] = sorted(self.dts)
+
+        # 使用回测区间内的完整历史数据进行回放
+        dt: datetime
+        for dt in dts:
             try:
                 self.new_bars(dt)
             except Exception:
@@ -692,8 +683,34 @@ class BacktestingEngine:
         days: int,
         interval: Interval
     ) -> None:
-        """加载历史数据"""
+        """加载回测起始前的历史数据用于策略初始化（统一使用回测引擎周期 self.interval）"""
         self.days = days
+        if days <= 0:
+            return
+
+        init_end: datetime = self.start - INTERVAL_DELTA_MAP[self.interval]
+        init_start: datetime = self.start - timedelta(days=days)
+
+        init_bars: defaultdict[datetime, dict[str, BarData]] = defaultdict(dict)
+
+        vt_symbol: str
+        for vt_symbol in self.vt_symbols:
+            data: list[BarData] = load_bar_data(
+                vt_symbol,
+                self.interval,
+                init_start,
+                init_end
+            )
+
+            bar: BarData
+            for bar in data:
+                init_bars[bar.datetime][vt_symbol] = bar
+
+        # 按时间切片推送真实K线，不写入正式回测缓存、撮合与逐日结算
+        dt: datetime
+        for dt in sorted(init_bars):
+            self.datetime = dt
+            strategy.on_bars(init_bars[dt])
 
     def send_order(
         self,
