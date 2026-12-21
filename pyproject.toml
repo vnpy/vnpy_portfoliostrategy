@@ -54,7 +54,7 @@ path = "vnpy_portfoliostrategy/locale/build_hook.py"
 "vnpy_portfoliostrategy/locale/en/LC_MESSAGES/vnpy_portfoliostrategy.mo" = "vnpy_portfoliostrategy/locale/en/LC_MESSAGES/vnpy_portfoliostrategy.mo"
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py313"
 output-format = "full"
 
 [tool.ruff.lint]
